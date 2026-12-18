@@ -10,11 +10,19 @@ export function useMicroscopeData() {
   const [apiOnline, setApiOnline] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [scanning, setScanning] = useState(false)
+  const [regionId, setRegionId] = useState('nagpur_default')
   const requestId = useRef(0)
   const activeController = useRef(null)
+  const metadataRef = useRef(metadata)
+  const regionIdRef = useRef(regionId)
+  const scanningRef = useRef(scanning)
+  metadataRef.current = metadata
+  regionIdRef.current = regionId
+  scanningRef.current = scanning
 
-  const inspectPixel = useCallback(async (location) => {
-    if (!location) return
+  const inspectPixel = useCallback(async (location, forceScan = false) => {
+    if (!location || scanningRef.current) return
     activeController.current?.abort()
     const controller = new AbortController()
     activeController.current = controller
@@ -22,15 +30,35 @@ export function useMicroscopeData() {
     setSelectedLocation(location)
     setError('')
     try {
-      const query = new URLSearchParams({ lat: String(location.lat), lon: String(location.lon) })
-      const response = await fetch(`${API_BASE_URL}/pixel?${query}`, { signal: controller.signal })
+      const activeBounds = metadataRef.current?.bounds || [[20.95, 78.85], [21.25, 79.15]]
+      const inside = location.lat >= activeBounds[0][0] && location.lat <= activeBounds[1][0] && location.lon >= activeBounds[0][1] && location.lon <= activeBounds[1][1]
+      const currentRegionId = regionIdRef.current
+      const query = new URLSearchParams({ lat: String(location.lat), lon: String(location.lon), ...(currentRegionId ? { region_id: currentRegionId } : {}) })
+      if (forceScan || !inside) setScanning(true)
+      const response = await fetch(forceScan || !inside ? `${API_BASE_URL}/scan?${new URLSearchParams({ lat: String(location.lat), lon: String(location.lon) })}` : `${API_BASE_URL}/pixel?${query}`, {
+        method: forceScan || !inside ? 'POST' : 'GET', signal: controller.signal,
+      })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.detail || 'Pixel query failed')
-      if (thisRequest === requestId.current) setPixel(payload)
+      if (thisRequest === requestId.current) {
+        setPixel(payload)
+        if (payload.region_id) {
+          setRegionId(payload.region_id)
+          const regionQuery = new URLSearchParams({ region_id: payload.region_id })
+          const [metaRes, briefRes] = await Promise.all([
+            fetch(`${API_BASE_URL}/metadata?${regionQuery}`, { signal: controller.signal }),
+            fetch(`${API_BASE_URL}/brief?${regionQuery}`, { signal: controller.signal }),
+          ])
+          if (metaRes.ok) setMetadata(await metaRes.json())
+          if (briefRes.ok) setBrief(await briefRes.json())
+        }
+      }
     } catch (requestError) {
       if (requestError.name !== 'AbortError' && thisRequest === requestId.current) {
         setError(requestError.message || 'Unable to inspect this location')
       }
+    } finally {
+      if (thisRequest === requestId.current) setScanning(false)
     }
   }, [])
 
@@ -49,6 +77,7 @@ export function useMicroscopeData() {
         if (!active) return
         setMetadata(metaPayload)
         setBrief(briefPayload)
+        setRegionId(metaPayload.region_id || 'nagpur_default')
         setApiOnline(true)
         const firstHotspot = briefPayload.top_stressed_coordinates?.[0]
         if (firstHotspot) inspectPixel({ lat: firstHotspot.lat, lon: firstHotspot.lon })
@@ -69,5 +98,5 @@ export function useMicroscopeData() {
     }
   }, [inspectPixel])
 
-  return { metadata, brief, pixel, selectedLocation, apiOnline, loading, error, inspectPixel }
+  return { metadata, brief, pixel, selectedLocation, apiOnline, loading, error, inspectPixel, scanning, regionId }
 }

@@ -20,6 +20,13 @@
   --serif: "Instrument Serif", Georgia, serif;
 }
 
+.stream-banner { display:flex; align-items:center; gap:10px; border:1px solid #FF4D00; color:#FF4D00; background:#0D0D0D; padding:13px 16px; margin:12px 0; font-size:11px; letter-spacing:.08em; }
+.map-navigation { position:absolute; z-index:1000; top:12px; right:12px; display:flex; gap:6px; }
+.map-navigation button { background:#0D0D0D; color:#F5F5F5; border:1px solid #2E2E2E; padding:8px 10px; font:10px 'JetBrains Mono',monospace; cursor:pointer; }
+.map-navigation button:hover:not(:disabled) { border-color:#FF4D00; color:#FF4D00; }
+.map-navigation button:disabled { opacity:.45; cursor:default; }
+.stream-latency { color:#FF4D00; }
+
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; background: var(--canvas); }
 body { margin: 0; min-width: 320px; background: var(--canvas); color: var(--ink); }

@@ -1,0 +1,57 @@
+{
+  "total_grid_pixels": 250000,
+  "categories": [
+    {
+      "code": 0,
+      "label": "Valid Farmland",
+      "pixel_count": 30071,
+      "percent_of_grid": 12.0284
+    },
+    {
+      "code": 1,
+      "label": "Cloud/Cirrus",
+      "pixel_count": 91305,
+      "percent_of_grid": 36.522
+    },
+    {
+      "code": 2,
+      "label": "Cloud Shadow",
+      "pixel_count": 42122,
+      "percent_of_grid": 16.8488
+    },
+    {
+      "code": 3,
+      "label": "Bare Soil/Urban",
+      "pixel_count": 86491,
+      "percent_of_grid": 34.5964
+    },
+    {
+      "code": 4,
+      "label": "Bright Rooftop",
+      "pixel_count": 11,
+      "percent_of_grid": 0.0044
+    },
+    {
+      "code": 5,
+      "label": "Water",
+      "pixel_count": 0,
+      "percent_of_grid": 0.0
+    }
+  ],
+  "naive_baseline": {
+    "rule": "B08_t2 < 0.25 without masking",
+    "naive_flagged_pixels_total": 142975,
+    "naive_false_positives_on_nonfarmland": 130023,
+    "naive_false_positive_pixels_rejected_by_phase2": 130023,
+    "naive_confounder_rejection_rate_percent": 100.0,
+    "phase2_rejected_pixels_total": 219929
+  },
+  "reason_labels": [
+    "Valid Farmland",
+    "Cloud/Cirrus",
+    "Cloud Shadow",
+    "Bare Soil/Urban",
+    "Bright Rooftop",
+    "Water"
+  ]
+}

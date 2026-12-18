@@ -41,7 +41,7 @@ export default function SpectralChart({ pixel, loading, selectedLocation }) {
         <div className={`status-badge ${pixel ? (isValid ? 'status-valid' : 'status-rejected') : ''}`}><i />{pixel ? (isValid ? 'VALID FARMLAND' : `REJECTED · ${pixel.status.toUpperCase()}`) : 'NO PIXEL SELECTED'}</div>
         {pixel && <span className="scl-badge mono">SCL CLASS {pixel.scl_class}</span>}
       </div>
-      <div className="pixel-coordinate mono"><Crosshair size={13} /> {selectedLocation ? `${selectedLocation.lat.toFixed(4)}° N, ${selectedLocation.lon.toFixed(4)}° E` : '—'} <span className="latency-badge"><Clock3 size={12} /> {pixel ? `${pixel.latency_ms.toFixed(2)} ms` : '— ms'}</span></div>
+      <div className="pixel-coordinate mono"><Crosshair size={13} /> {selectedLocation ? `${selectedLocation.lat.toFixed(4)}° N, ${selectedLocation.lon.toFixed(4)}° E` : '—'} <span className="latency-badge"><Clock3 size={12} /> {pixel ? `CALC ${Number(pixel.calc_ms ?? pixel.latency_ms).toFixed(2)} ms` : 'CALC — ms'}</span><span className="latency-badge stream-latency">{pixel?.stream_s === 0 ? 'CACHED' : `STREAM ${Number(pixel?.stream_s ?? 0).toFixed(2)} s`}</span></div>
 
       <div className="chart-heading"><div><span className="eyebrow">12-BAND REFLECTANCE</span><span className="chart-subtitle">Surface reflectance · 0.0–1.0</span></div><div className="chart-legend mono"><span><i className="line-key line-t1" /> T1 BASELINE</span><span><i className="line-key line-t2" /> T2 CURRENT</span></div></div>
       <div className="chart-wrap">

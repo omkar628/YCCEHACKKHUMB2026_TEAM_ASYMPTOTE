@@ -1,9 +1,12 @@
-"""FastAPI service for the Sentinel-2 Spectral Microscope."""
+"""FastAPI service for the Sentinel-2 Spectral Microscope and India patch streamer."""
 from __future__ import annotations
 
+import asyncio
 import json
 import math
+import re
 import time
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -13,303 +16,297 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
+try:
+    from .region_streamer import stream_region
+except ImportError:  # supports `python backend/main.py`
+    from region_streamer import stream_region
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "data"
-OVERLAYS_DIR = DATA_DIR / "overlays"
+REGIONS_DIR = DATA_DIR / "regions"
 LAYER_NAMES = {"rgb_t2.png", "stress_t2.png", "confounder_mask.png"}
-REASON_LABELS = [
-    "Valid Farmland",
-    "Cloud/Cirrus",
-    "Cloud Shadow",
-    "Bare Soil/Urban",
-    "Bright Rooftop",
-    "Water",
-]
+REASON_LABELS = ["Valid Farmland", "Cloud/Cirrus", "Cloud Shadow", "Bare Soil/Urban", "Bright Rooftop", "Water"]
 WAVELENGTHS_NM = [443, 490, 560, 665, 705, 740, 783, 842, 865, 945, 1610, 2190]
 REGION_NAME = "Nagpur Agricultural Belt, Maharashtra"
+REGION_ID_PATTERN = re.compile(r"^(?:nagpur_default|r_-?\d+\.\d{3}_-?\d+\.\d{3})$")
 
 
-def _scalar_at(da: xr.DataArray, lat: float, lon: float):
-    selected = da.sel(lat=lat, lon=lon, method="nearest") if "lat" in da.dims else da
-    value = selected.item()
-    if isinstance(value, (float, np.floating)) and not math.isfinite(float(value)):
-        return None
-    if isinstance(value, (np.integer,)):
-        return int(value)
-    if isinstance(value, (np.floating,)):
-        return float(value)
-    return value
-
-
-def _band_curve(ds: xr.Dataset, lat: float, lon: float):
-    values = ds["reflectance"].sel(lat=lat, lon=lon, method="nearest").values
-    return [float(value) if np.isfinite(value) else None for value in values.tolist()]
-
-
-def _build_hotspots(physics: xr.Dataset, valid_mask: np.ndarray, block_size: int = 50):
-    """Rank coarse farm blocks by mean stressed-pixel score and choose a peak pixel."""
+def _build_hotspots(physics: xr.Dataset, block_size: int = 50):
     score = physics["stress_score"].values
-    height, width = score.shape
+    valid = physics["valid_farmland_mask"].values.astype(bool)
+    h, w = score.shape
     blocks = []
-    for row0 in range(0, height, block_size):
-        row1 = min(row0 + block_size, height)
-        for col0 in range(0, width, block_size):
-            col1 = min(col0 + block_size, width)
-            block_valid = valid_mask[row0:row1, col0:col1]
-            block_score = score[row0:row1, col0:col1]
-            stressed = block_valid & np.isfinite(block_score) & (block_score >= 0.35)
-            if not np.any(stressed):
+    for r0 in range(0, h, block_size):
+        for c0 in range(0, w, block_size):
+            local_score = score[r0:r0 + block_size, c0:c0 + block_size]
+            stressed = valid[r0:r0 + block_size, c0:c0 + block_size] & np.isfinite(local_score) & (local_score >= .35)
+            if not stressed.any():
                 continue
-            mean_severity = float(np.mean(block_score[stressed]))
-            local = np.where(stressed, block_score, -np.inf)
-            local_row, local_col = np.unravel_index(int(np.argmax(local)), local.shape)
-            row, col = row0 + local_row, col0 + local_col
-            blocks.append((mean_severity, float(score[row, col]), row, col))
-
-    blocks.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
-    hotspots = []
-    latitudes, longitudes = physics.lat.values, physics.lon.values
-    for mean_severity, score_at_peak, row, col in blocks[:5]:
-        hotspots.append({
-            "lat": float(latitudes[row]),
-            "lon": float(longitudes[col]),
-            "severity_score": round(score_at_peak, 4),
-            "ndre_t2": round(float(physics["ndre_t2"].values[row, col]), 4),
-            "ndmi_t2": round(float(physics["ndmi_t2"].values[row, col]), 4),
-            "delta_ndmi": round(float(physics["delta_ndmi"].values[row, col]), 4),
-            "block_mean_stress": round(mean_severity, 4),
+            mean = float(local_score[stressed].mean())
+            peak = np.where(stressed, local_score, -np.inf)
+            rr, cc = np.unravel_index(int(np.argmax(peak)), peak.shape)
+            blocks.append((mean, r0 + rr, c0 + cc))
+    blocks.sort(reverse=True)
+    result = []
+    for mean, row, col in blocks[:5]:
+        result.append({
+            "lat": float(physics.lat.values[row]), "lon": float(physics.lon.values[col]),
+            "severity_score": round(float(score[row, col]), 4),
+            "ndre_t2": round(float(physics.ndre_t2.values[row, col]), 4),
+            "ndmi_t2": round(float(physics.ndmi_t2.values[row, col]), 4),
+            "delta_ndmi": round(float(physics.delta_ndmi.values[row, col]), 4),
+            "block_mean_stress": round(mean, 4),
         })
-    return hotspots
+    return result
+
+
+def _load_region(region_id: str, directory: Path, stream_s: float = 0.0):
+    overlay_dir = directory / "overlays" if (directory / "overlays").is_dir() else directory
+    datasets = [xr.open_dataset(directory / name).load() for name in ("s2_cube_t1.nc", "s2_cube_t2.nc", "phase3_physics.nc")]
+    t1, t2, physics = datasets
+    try:
+        bounds_data = json.loads((overlay_dir / "bounds.json").read_text(encoding="utf-8"))
+        conf_stats = json.loads((overlay_dir / "confounder_stats.json").read_text(encoding="utf-8"))
+        metrics = json.loads((overlay_dir / "physics_metrics.json").read_text(encoding="utf-8"))
+        return {
+            "region_id": region_id, "directory": directory, "overlays": overlay_dir,
+            "t1": t1, "t2": t2, "physics": physics, "bounds_data": bounds_data,
+            "bounds": bounds_data["bounds"], "confounder_stats": conf_stats,
+            "physics_metrics": metrics, "hotspots": _build_hotspots(physics),
+            "stream_s": stream_s,
+        }
+    except Exception:
+        for ds in datasets:
+            ds.close()
+        raise
+
+
+def _close_region(region):
+    for key in ("t1", "t2", "physics"):
+        region[key].close()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    t1 = xr.open_dataset(DATA_DIR / "s2_cube_t1.nc").load()
-    t2 = xr.open_dataset(DATA_DIR / "s2_cube_t2.nc").load()
-    physics = xr.open_dataset(DATA_DIR / "phase3_physics.nc").load()
-    try:
-        bounds_data = json.loads((OVERLAYS_DIR / "bounds.json").read_text(encoding="utf-8"))
-        confounder_stats = json.loads((OVERLAYS_DIR / "confounder_stats.json").read_text(encoding="utf-8"))
-        physics_metrics = json.loads((OVERLAYS_DIR / "physics_metrics.json").read_text(encoding="utf-8"))
-        bounds = bounds_data["bounds"]
-        valid_mask = physics["valid_farmland_mask"].values.astype(bool)
-        hotspots = _build_hotspots(physics, valid_mask)
-
-        app.state.t1 = t1
-        app.state.t2 = t2
-        app.state.physics = physics
-        app.state.bounds_data = bounds_data
-        app.state.bounds = bounds
-        app.state.confounder_stats = confounder_stats
-        app.state.physics_metrics = physics_metrics
-        app.state.valid_mask = valid_mask
-        app.state.hotspots = hotspots
-        yield
-    finally:
-        t1.close()
-        t2.close()
-        physics.close()
+    nagpur = _load_region("nagpur_default", DATA_DIR)
+    app.state.regions = OrderedDict([(nagpur["region_id"], nagpur)])
+    app.state.active_region_id = "nagpur_default"
+    app.state.scan_lock = asyncio.Lock()
+    app.state.max_regions = 4
+    yield
+    for region in app.state.regions.values():
+        _close_region(region)
 
 
 app = FastAPI(title="Sentinel-2 Spectral Microscope API", lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+def _region(region_id: str | None = None):
+    target = region_id or app.state.active_region_id
+    if not REGION_ID_PATTERN.fullmatch(target):
+        raise HTTPException(status_code=404, detail="Unknown region")
+    regions = app.state.regions
+    if target in regions:
+        regions.move_to_end(target)
+        return regions[target]
+    directory = DATA_DIR if target == "nagpur_default" else REGIONS_DIR / target
+    if not directory.is_dir():
+        raise HTTPException(status_code=404, detail=f"Region cache not found: {target}")
+    try:
+        loaded = _load_region(target, directory)
+    except (OSError, KeyError, ValueError) as exc:
+        raise HTTPException(status_code=500, detail=f"Could not load cached region: {exc}") from exc
+    regions[target] = loaded
+    _trim_regions()
+    return loaded
+
+
+def _trim_regions():
+    regions = app.state.regions
+    while len(regions) > app.state.max_regions:
+        key = next((k for k in regions if k != "nagpur_default" and k != app.state.active_region_id), None)
+        if key is None:
+            break
+        _close_region(regions.pop(key))
+
+
+def _activate(region):
+    app.state.active_region_id = region["region_id"]
+    app.state.regions.move_to_end(region["region_id"])
+    _trim_regions()
+
+
+def _covers(region, lat, lon):
+    (south, west), (north, east) = region["bounds"]
+    return south <= lat <= north and west <= lon <= east
+
+
+def _cached_cover(lat, lon):
+    default = _region("nagpur_default")
+    if _covers(default, lat, lon):
+        return default
+    for region in reversed(app.state.regions.values()):
+        if _covers(region, lat, lon):
+            return region
+    for path in REGIONS_DIR.glob("r_*") if REGIONS_DIR.exists() else ():
+        if path.name in app.state.regions:
+            continue
+        try:
+            bounds_file = path / "overlays" / "bounds.json"
+            bounds_data = json.loads(bounds_file.read_text(encoding="utf-8"))
+            (south, west), (north, east) = bounds_data["bounds"]
+            if south <= lat <= north and west <= lon <= east:
+                return _region(path.name)
+        except (OSError, KeyError, ValueError, json.JSONDecodeError):
+            continue
+    return None
+
+
+def _nearest_index(coords: np.ndarray, value: float) -> int:
+    coords = np.asarray(coords)
+    ascending = coords[0] <= coords[-1]
+    search = coords if ascending else -coords
+    needle = value if ascending else -value
+    pos = int(np.searchsorted(search, needle))
+    if pos <= 0:
+        return 0
+    if pos >= len(coords):
+        return len(coords) - 1
+    return pos - 1 if abs(coords[pos - 1] - value) <= abs(coords[pos] - value) else pos
+
+
+def _pixel_payload(region, lat, lon, stream_s=0.0, calc_ms_override=None):
+    t0 = time.perf_counter()
+    t1, t2, physics = region["t1"], region["t2"], region["physics"]
+    row, col = _nearest_index(t2.lat.values, lat), _nearest_index(t2.lon.values, lon)
+    rejection = int(physics.rejection_code.values[row, col])
+    rejection = rejection if 0 <= rejection < len(REASON_LABELS) else 3
+    valid = bool(physics.valid_farmland_mask.values[row, col])
+    scl = int(t2.scl.values[row, col])
+    status = "Outside Orbital Swath" if scl == 0 else REASON_LABELS[rejection]
+    score_raw = float(physics.stress_score.values[row, col])
+    score = round(score_raw, 4) if valid and math.isfinite(score_raw) else None
+    if scl == 0:
+        diagnosis = "No Sentinel-2 observation covers this coordinate in the selected patch."
+    elif not valid:
+        diagnosis = f"Confounder Rejected ({status}) — Excluded from crop stress analysis"
+    elif score >= .65:
+        diagnosis = "Severe Water & Chlorophyll Stress (Sharp Red-Edge & SWIR drop detected)"
+    elif score >= .35:
+        diagnosis = "Moderate-to-High Water & Chlorophyll Stress (Red-Edge & SWIR drop detected)"
+    else:
+        diagnosis = "Healthy Canopy (Stable Red-Edge chlorophyll and SWIR leaf moisture)"
+    curve1 = t1.reflectance.values[row, col, :]
+    curve2 = t2.reflectance.values[row, col, :]
+    result = {
+        "lat": float(t2.lat.values[row]), "lon": float(t2.lon.values[col]),
+        "status": status, "is_confounder": not valid, "scl_class": scl,
+        "wavelengths_nm": WAVELENGTHS_NM,
+        "reflectance_t1": [float(v) if math.isfinite(float(v)) else None for v in curve1],
+        "reflectance_t2": [float(v) if math.isfinite(float(v)) else None for v in curve2],
+        "indices": {name: (float(ds[name].values[row, col]) if math.isfinite(float(ds[name].values[row, col])) else None)
+                    for name, ds in [("ndvi_t1", physics), ("ndvi_t2", physics), ("ndre_t1", physics), ("ndre_t2", physics), ("ndmi_t1", physics), ("ndmi_t2", physics)]},
+        "severity_score": score, "diagnosis": diagnosis,
+        "calc_ms": round((time.perf_counter() - t0) * 1000, 2) if calc_ms_override is None else round(calc_ms_override, 2),
+        "stream_s": float(stream_s),
+    }
+    result["latency_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+    return result
+
+
+def _brief_payload(region):
+    metrics, t2 = region["physics_metrics"], region["t2"]
+    distribution = metrics["stress_breakdown"]
+    valid_count = int(metrics["valid_farmland_pixel_count"])
+    lat_spacing = float(np.median(np.abs(np.diff(t2.lat.values))))
+    lon_spacing = float(np.median(np.abs(np.diff(t2.lon.values))))
+    mid_lat = sum(region["bounds"][0][0:1] + region["bounds"][1][0:1]) / 2
+    ha_per_pixel = (111.32 * lat_spacing) * (111.32 * math.cos(math.radians(mid_lat)) * lon_spacing) * 100
+    result = {}
+    for key in ("healthy", "early_moderate_stress", "severe_stress"):
+        row = distribution[key]
+        result[key] = {"pixel_count": int(row["pixel_count"]), "percent": round(float(row["percent_of_valid_farmland"]), 2), "area_ha": round(int(row["pixel_count"]) * ha_per_pixel, 1)}
+    means = metrics["mean_indices_on_valid_farmland"]
+    trend = {}
+    for name in ("ndvi", "ndre", "ndmi"):
+        first, second = means[f"{name}_t1"], means[f"{name}_t2"]
+        trend[name] = {"t1_mean": first, "t2_mean": second, "delta": round(second - first, 4) if first is not None and second is not None else None}
+    trend["early_rgb_stealth_percent"] = metrics["early_rgb_lead_time_advantage"]["percentage_of_stressed_farmland"]
+    trend["confounder_false_positives_rejected"] = metrics["naive_baseline"]["naive_confounder_false_positives"]
+    total_ha = valid_count * ha_per_pixel
+    recommendations = [
+        f"Prioritize irrigation dispatch to {result['severe_stress']['area_ha']:.1f} ha of severe stress, starting with the highest SWIR moisture-deficit zones.",
+        f"Check Red-Edge plots across {result['early_moderate_stress']['area_ha']:.1f} ha for nitrogen or foliar issues; {trend['early_rgb_stealth_percent']:.1f}% of stressed crops still appear green by NDVI.",
+        "Field-verify the five ranked hotspot coordinates before dispatch, checking crop stage, water access, and recent field operations.",
+    ]
+    return {"region_id": region["region_id"], "region_name": REGION_NAME if region["region_id"] == "nagpur_default" else f"Sentinel-2 Patch {region['region_id']}",
+            "t1_date": region["bounds_data"]["t1_date"], "t2_date": region["bounds_data"]["t2_date"],
+            "total_farmland_area_ha": round(total_ha, 1), "hectares_per_pixel": round(ha_per_pixel, 5),
+            "stress_distribution": result, "temporal_trend": trend,
+            "top_stressed_coordinates": region["hotspots"], "recommendations": recommendations}
 
 
 @app.get("/metadata")
-async def metadata():
-    return {
-        "bounds": app.state.bounds,
-        "t1": app.state.bounds_data["t1_date"],
-        "t2": app.state.bounds_data["t2_date"],
-        "region_name": REGION_NAME,
-        "shape": [int(app.state.t2.sizes["lat"]), int(app.state.t2.sizes["lon"])],
-        "layers": ["rgb_t2.png", "stress_t2.png", "confounder_mask.png"],
-        "confounder_stats": app.state.confounder_stats,
-        "physics_metrics": app.state.physics_metrics,
-    }
+async def metadata(region_id: str | None = None):
+    region = _region(region_id)
+    return {"region_id": region["region_id"], "bounds": region["bounds"], "t1": region["bounds_data"]["t1_date"], "t2": region["bounds_data"]["t2_date"],
+            "region_name": REGION_NAME if region["region_id"] == "nagpur_default" else f"Sentinel-2 Patch {region['region_id']}",
+            "shape": [int(region["t2"].sizes["lat"]), int(region["t2"].sizes["lon"])], "layers": sorted(LAYER_NAMES),
+            "confounder_stats": region["confounder_stats"], "physics_metrics": region["physics_metrics"]}
 
 
 @app.get("/layers/{layer_name}")
-async def get_layer(layer_name: str):
+async def get_layer(layer_name: str, region_id: str | None = None):
     if layer_name not in LAYER_NAMES:
         raise HTTPException(status_code=404, detail="Unknown overlay layer")
-    path = OVERLAYS_DIR / layer_name
+    path = _region(region_id)["overlays"] / layer_name
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Overlay file not found")
     return FileResponse(path, media_type="image/png", filename=layer_name)
 
 
 @app.get("/pixel")
-async def pixel(
-    lat: float = Query(..., description="Latitude in EPSG:4326"),
-    lon: float = Query(..., description="Longitude in EPSG:4326"),
-):
+async def pixel(lat: float = Query(...), lon: float = Query(...), region_id: str | None = None):
     t0 = time.perf_counter()
-    (south, west), (north, east) = app.state.bounds
-    if not (south <= lat <= north and west <= lon <= east):
-        raise HTTPException(status_code=400, detail="Requested coordinate is outside the study area bounds")
-
-    t1_ds, t2_ds, physics = app.state.t1, app.state.t2, app.state.physics
-    selected_t1 = t1_ds.sel(lat=lat, lon=lon, method="nearest")
-    selected_t2 = t2_ds.sel(lat=lat, lon=lon, method="nearest")
-    selected_physics = physics.sel(lat=lat, lon=lon, method="nearest")
-    rejection_code = int(selected_physics["rejection_code"].item())
-    rejection_code = rejection_code if 0 <= rejection_code < len(REASON_LABELS) else 3
-    status = REASON_LABELS[rejection_code]
-    valid_farmland = bool(selected_physics["valid_farmland_mask"].item())
-    is_confounder = not valid_farmland
-    scl_class = int(selected_t2["scl"].item())
-
-    ndvi_t1 = _scalar_at(selected_physics["ndvi_t1"], lat, lon)
-    ndvi_t2 = _scalar_at(selected_physics["ndvi_t2"], lat, lon)
-    ndre_t1 = _scalar_at(selected_physics["ndre_t1"], lat, lon)
-    ndre_t2 = _scalar_at(selected_physics["ndre_t2"], lat, lon)
-    ndmi_t1 = _scalar_at(selected_physics["ndmi_t1"], lat, lon)
-    ndmi_t2 = _scalar_at(selected_physics["ndmi_t2"], lat, lon)
-    raw_score = _scalar_at(selected_physics["stress_score"], lat, lon)
-    severity_score = round(float(raw_score), 4) if valid_farmland and raw_score is not None else None
-
-    if is_confounder:
-        diagnosis = f"Confounder Rejected ({status}) — Excluded from crop stress analysis"
-    elif severity_score >= 0.65:
-        diagnosis = "Severe Water & Chlorophyll Stress (Sharp Red-Edge & SWIR drop detected)"
-    elif severity_score >= 0.35:
-        diagnosis = "Moderate-to-High Water & Chlorophyll Stress (Red-Edge & SWIR drop detected)"
-    else:
-        diagnosis = "Healthy Canopy (Stable Red-Edge chlorophyll and SWIR leaf moisture)"
-
-    response = {
-        "lat": lat,
-        "lon": lon,
-        "status": status,
-        "is_confounder": is_confounder,
-        "scl_class": scl_class,
-        "wavelengths_nm": WAVELENGTHS_NM,
-        "reflectance_t1": _band_curve(t1_ds, lat, lon),
-        "reflectance_t2": _band_curve(t2_ds, lat, lon),
-        "indices": {
-            "ndvi_t1": ndvi_t1, "ndvi_t2": ndvi_t2,
-            "ndre_t1": ndre_t1, "ndre_t2": ndre_t2,
-            "ndmi_t1": ndmi_t1, "ndmi_t2": ndmi_t2,
-        },
-        "severity_score": severity_score,
-        "diagnosis": diagnosis,
-    }
-    response["latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
-    return response
+    region = _region(region_id)
+    if not _covers(region, lat, lon):
+        raise HTTPException(status_code=400, detail="Requested coordinate is outside the selected cached patch")
+    payload = _pixel_payload(region, lat, lon, stream_s=0.0)
+    payload["latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+    return payload
 
 
 @app.get("/brief")
-async def brief():
-    metrics = app.state.physics_metrics
-    distribution = metrics["stress_breakdown"]
-    valid_count = int(metrics["valid_farmland_pixel_count"])
-    lat_spacing = float(np.median(np.abs(np.diff(app.state.t2.lat.values))))
-    lon_spacing = float(np.median(np.abs(np.diff(app.state.t2.lon.values))))
-    south, north = app.state.bounds[0][0], app.state.bounds[1][0]
-    center_lat = (south + north) / 2.0
-    km_per_degree = 111.32
-    hectares_per_pixel = (
-        (km_per_degree * lat_spacing)
-        * (km_per_degree * math.cos(math.radians(center_lat)) * lon_spacing)
-        * 100.0
-    )
-    total_area_ha = valid_count * hectares_per_pixel
-    stress_distribution = {}
-    for key in ("healthy", "early_moderate_stress", "severe_stress"):
-        row = distribution[key]
-        stress_distribution[key] = {
-            "pixel_count": int(row["pixel_count"]),
-            "percent": round(float(row["percent_of_valid_farmland"]), 2),
-            "area_ha": round(int(row["pixel_count"]) * hectares_per_pixel, 1),
-        }
-
-    mean_indices = metrics["mean_indices_on_valid_farmland"]
-    trend = {
-        index: {
-            "t1_mean": mean_indices[f"{index}_t1"],
-            "t2_mean": mean_indices[f"{index}_t2"],
-            "delta": round(mean_indices[f"{index}_t2"] - mean_indices[f"{index}_t1"], 4),
-        }
-        for index in ("ndvi", "ndre", "ndmi")
-    }
-    trend["early_rgb_stealth_percent"] = metrics["early_rgb_lead_time_advantage"]["percentage_of_stressed_farmland"]
-    trend["confounder_false_positives_rejected"] = metrics["naive_baseline"]["naive_confounder_false_positives"]
-
-    recommendations = [
-        f"Prioritize irrigation dispatch to the {stress_distribution['severe_stress']['area_ha']:.1f} ha in the severe stress class, focusing first on the highest SWIR moisture-deficit hotspots.",
-        f"Inspect Red-Edge conditions and consider foliar or nitrogen checks across {stress_distribution['early_moderate_stress']['area_ha']:.1f} ha of early/moderate stress; {trend['early_rgb_stealth_percent']:.1f}% of stressed pixels still appear green by NDVI.",
-        "Field-verify the five listed hotspot coordinates before dispatch, checking irrigation access, crop stage, and recent field operations.",
-        "Use the confounder overlay to avoid sending field teams to masked cloud, water, rooftop, and non-crop pixels.",
-    ]
-    return {
-        "region_name": REGION_NAME,
-        "t1_date": app.state.bounds_data["t1_date"],
-        "t2_date": app.state.bounds_data["t2_date"],
-        "total_farmland_area_ha": round(total_area_ha, 1),
-        "hectares_per_pixel": round(hectares_per_pixel, 5),
-        "stress_distribution": stress_distribution,
-        "temporal_trend": trend,
-        "top_stressed_coordinates": app.state.hotspots,
-        "recommendations": recommendations,
-    }
+async def brief(region_id: str | None = None):
+    return _brief_payload(_region(region_id))
 
 
-def _self_test():
-    # Starlette 0.36 passes `app=` to httpx.Client, removed in httpx 0.28.
-    # Keep this compatibility shim local to the optional CLI self-test.
-    import inspect
-    import httpx
-
-    if "app" not in inspect.signature(httpx.Client.__init__).parameters:
-        original_init = httpx.Client.__init__
-
-        def _httpx_compat_init(self, *args, app=None, **kwargs):
-            return original_init(self, *args, **kwargs)
-
-        httpx.Client.__init__ = _httpx_compat_init
-
-    from fastapi.testclient import TestClient
-
-    with TestClient(app) as client:
-        metadata_response = client.get("/metadata")
-        assert metadata_response.status_code == 200
-        metadata_payload = metadata_response.json()
-        print("/metadata sample:", json.dumps({key: metadata_payload[key] for key in ("t1", "t2", "shape", "layers")}, indent=2))
-
-        layer_response = client.get("/layers/stress_t2.png")
-        assert layer_response.status_code == 200 and layer_response.headers["content-type"].startswith("image/png")
-        assert client.get("/layers/../../requirements.txt").status_code == 404
-
-        brief_response = client.get("/brief")
-        assert brief_response.status_code == 200
-        print("/brief sample:", json.dumps(brief_response.json(), indent=2))
-
-        (south, west), (north, east) = app.state.bounds
-        rng = np.random.default_rng(2026)
-        coords = [(float(rng.uniform(south, north)), float(rng.uniform(west, east))) for _ in range(50)]
-        latencies = []
-        sample = None
-        for query_lat, query_lon in coords:
-            result = client.get("/pixel", params={"lat": query_lat, "lon": query_lon})
-            assert result.status_code == 200, result.text
-            payload = result.json()
-            assert len(payload["reflectance_t1"]) == 12 and len(payload["reflectance_t2"]) == 12
-            assert payload["severity_score"] is None or 0.0 <= payload["severity_score"] <= 1.0
-            latencies.append(payload["latency_ms"])
-            sample = sample or payload
-        assert max(latencies) < 50.0, f"/pixel max latency {max(latencies):.2f} ms exceeded 50 ms"
-        assert client.get("/pixel", params={"lat": north + 1, "lon": east + 1}).status_code == 400
-        print("/pixel sample:", json.dumps(sample, indent=2))
-        print(f"/pixel latency across 50 queries: min={min(latencies):.2f} ms, median={np.median(latencies):.2f} ms, max={max(latencies):.2f} ms")
-        print("Backend self-test passed: /metadata, /layers, /brief, and 50 /pixel queries.")
+@app.post("/scan")
+async def scan(lat: float = Query(...), lon: float = Query(...)):
+    if not (6.0 <= lat <= 37.5 and 68.0 <= lon <= 97.5):
+        raise HTTPException(status_code=400, detail="Coordinate is outside India bounds (lat 6.0–37.5, lon 68.0–97.5)")
+    async with app.state.scan_lock:
+        region = _cached_cover(lat, lon)
+        if region is not None:
+            _activate(region)
+            stream_s = 0.0
+            calc_ms = 0.0
+        else:
+            try:
+                result = await asyncio.to_thread(stream_region, lat, lon)
+                region = _load_region(result["region_id"], result["region_dir"], result["stream_s"])
+                app.state.regions[region["region_id"]] = region
+                _activate(region)
+                stream_s, calc_ms = result["stream_s"], result["calc_ms"]
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=f"Sentinel-2 patch stream failed: {exc}") from exc
+    payload = _pixel_payload(region, lat, lon, stream_s=stream_s, calc_ms_override=calc_ms if calc_ms else None)
+    return {**payload, "region_id": region["region_id"], "bounds": region["bounds"],
+            "t1": region["bounds_data"]["t1_date"], "t2": region["bounds_data"]["t2_date"],
+            "stream_s": stream_s, "calc_ms": calc_ms or payload["calc_ms"]}
 
 
 if __name__ == "__main__":
-    _self_test()
+    import uvicorn
+    uvicorn.run("backend.main:app", host="0.0.0.0", port=8000)

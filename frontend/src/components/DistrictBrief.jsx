@@ -34,7 +34,7 @@ export default function DistrictBrief({ brief, onSelectHotspot }) {
 
       <div className="district-top-grid">
         <article className="area-card">
-          <div className="area-card-top"><span className="mono">NAGPUR / VALIDATED AGRICULTURAL AREA</span><Sprout size={17} /></div>
+            <div className="area-card-top"><span className="mono">{(brief.region_name || 'NAGPUR').toUpperCase()} / VALIDATED AGRICULTURAL AREA</span><Sprout size={17} /></div>
           <strong className="area-value">{fmt(brief.total_farmland_area_ha)}<i>ha</i></strong>
           <p>Scene-classification gate: SCL-4 vegetation in T1, with cloud, shadow, water, roof, and static non-crop suppression.</p>
           <div className="area-card-bottom"><span><b>{fmt(stressedPercent)}%</b> showing early or severe stress</span><button onClick={exportMarkdown}>EXPORT BRIEF <ArrowDownToLine size={14} /></button></div>
@@ -87,7 +87,7 @@ export default function DistrictBrief({ brief, onSelectHotspot }) {
           <p className="hotspot-note">Select a farm cluster to pan the raster and inspect its live 12-band signature.</p>
         </section>
         <section className="recommendations-panel">
-          <div className="subpanel-heading"><div><span className="eyebrow">FIELD OPERATIONS / NAGPUR</span><h3>Recommended Response</h3></div><span className="recommendation-index mono">04 ACTIONS</span></div>
+          <div className="subpanel-heading"><div><span className="eyebrow">FIELD OPERATIONS / {(brief.region_name || 'NAGPUR').toUpperCase()}</span><h3>Recommended Response</h3></div><span className="recommendation-index mono">{String(brief.recommendations.length).padStart(2, '0')} ACTIONS</span></div>
           <ol>{brief.recommendations.map((recommendation, index) => <li key={recommendation}><span className="mono">0{index + 1}</span><p>{recommendation}</p></li>)}</ol>
         </section>
       </div>
