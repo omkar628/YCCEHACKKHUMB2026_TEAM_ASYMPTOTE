@@ -1,0 +1,42 @@
+{
+  "valid_farmland_pixel_count": 429848,
+  "stress_breakdown": {
+    "healthy": {
+      "pixel_count": 140661,
+      "percent_of_valid_farmland": 32.72342781634438
+    },
+    "early_moderate_stress": {
+      "pixel_count": 253398,
+      "percent_of_valid_farmland": 58.95060579553703
+    },
+    "severe_stress": {
+      "pixel_count": 35789,
+      "percent_of_valid_farmland": 8.32596638811859
+    }
+  },
+  "mean_indices_on_valid_farmland": {
+    "ndvi_t1": 0.6196745038032532,
+    "ndvi_t2": 0.5248920321464539,
+    "ndre_t1": 0.42906442284584045,
+    "ndre_t2": 0.33251670002937317,
+    "ndmi_t1": 0.1872483640909195,
+    "ndmi_t2": 0.07567338645458221
+  },
+  "naive_baseline": {
+    "rule": "B08_t2 < 0.25 without SCL or rooftop filtering",
+    "naive_confounder_false_positives": 1749920,
+    "filtered_confounder_false_positives": 0,
+    "confounder_rejection_rate_percent": 100.0
+  },
+  "early_rgb_lead_time_advantage": {
+    "stressed_farmland_pixels": 289187,
+    "stressed_pixels_still_green_ndvi_gt_0_45": 199837,
+    "percentage_of_stressed_farmland": 69.10303713514092
+  },
+  "formulas": {
+    "ndvi": "(B08 - B04) / (B08 + B04 + 1e-6)",
+    "ndre": "(B8A - B05) / (B8A + B05 + 1e-6)",
+    "ndmi": "(B08 - B11) / (B08 + B11 + 1e-6)",
+    "stress_score": "clip(0.40*ndre_stress + 0.35*ndmi_stress + 0.25*drop_stress, 0, 1)"
+  }
+}
