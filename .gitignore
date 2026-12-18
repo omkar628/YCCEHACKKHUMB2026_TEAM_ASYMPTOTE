@@ -37,3 +37,12 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+.backup/
+.run/
+data/analysis/
+data/reports/
+data/imports/
+data/regions/*/ingest.json
+data/**/worldcover.npy
+test-results/
+playwright-report/
