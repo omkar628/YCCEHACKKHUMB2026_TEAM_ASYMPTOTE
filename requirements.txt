@@ -1,0 +1,12 @@
+pystac-client
+planetary-computer
+xarray
+rioxarray
+rasterio
+netcdf4
+scipy
+numpy
+matplotlib
+Pillow
+fastapi
+uvicorn[standard]
