@@ -8,7 +8,7 @@ Use the region key returned by GET /api/regions. The default is `nagpur_same_orb
 |---|---|---|
 | GET /api/health | none | Readiness and number of indexed regions |
 | GET /api/regions | none | Region keys, titles and bounding boxes |
-| GET /api/data/status | region | Complete view model, source IDs, dates, mask counts, formulas, color ranges, EMIT status and available timings |
+| GET /api/data/status | region | Complete view model, source IDs, dates, mask counts, formulas, score weights, thresholds, color ranges, EMIT status and available timings |
 | GET /api/satellite/observations | region | Acquisition records, wavelengths, native source and mean indices |
 | GET /api/satellite/coverage | region | Study bounds, comparable hectares, total hectares and EMIT availability |
 | GET /api/crop/health | region | Region analysis manifest with quality, evidence and revision |

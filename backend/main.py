@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pathlib import Path
 from pydantic import BaseModel
-from pipeline.science import DEFS, NAMES, COLORS, LABELS
+from pipeline.science import DEFS, NAMES, COLORS, LABELS, EVIDENCE, WEIGHTS, THRESHOLDS
 from pipeline.prepare import CACHE
 from .store import catalog, emit, point, tile, RANGES, RAMP, DIFF
 from .reports import history, generate, REPORTS
@@ -68,6 +68,8 @@ def status(region: str = DEFAULT_REGION):
         **get(region),
         emit=emit(region),
         definitions=DEFS,
+        weights=dict(zip(EVIDENCE, WEIGHTS)),
+        thresholds=THRESHOLDS,
         labels=LABELS,
         colors=COLORS,
         ranges=RANGES,

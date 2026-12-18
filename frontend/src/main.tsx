@@ -15,6 +15,7 @@ import {
   Map as MapIcon,
   MapPin,
   Orbit,
+  Workflow,
   PanelLeft,
   Satellite,
   ScanLine,
@@ -25,6 +26,7 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/manrope";
 import "./styles.css";
+import { Pipeline } from "./Pipeline";
 import {
   api,
   coord,
@@ -54,8 +56,17 @@ const pages = [
   "Temporal Intelligence",
   "Field Reports",
   "Data Observatory",
+  "Result Pipeline",
 ];
-const icons = [Orbit, MapIcon, FlaskConical, Activity, FileText, Database];
+const icons = [
+  Orbit,
+  MapIcon,
+  FlaskConical,
+  Activity,
+  FileText,
+  Database,
+  Workflow,
+];
 function Pending() {
   return (
     <div className="pending" role="status">
@@ -325,6 +336,10 @@ function Inspector({ ws }: { ws: Workspace }) {
           diagnosis available.
         </p>
       )}
+      <button className="link wide" onClick={() => go(6)}>
+        <Workflow size={15} />
+        How was this calculated?
+      </button>
       <button className="wide" onClick={() => go(2)}>
         Inspect spectrum <ArrowRight size={15} />
       </button>
@@ -701,6 +716,8 @@ function WorkspaceView({
           <Temporal ws={ws} />
         ) : page === 4 ? (
           <Reports ws={ws} />
+        ) : page === 6 ? (
+          <Pipeline ws={ws} />
         ) : (
           <Observatory m={m} />
         )}
@@ -711,10 +728,12 @@ function WorkspaceView({
 function App() {
   const [regions, list] = useState<Region[]>([]),
     [region, choose] = useState(""),
-    [page, change] = useState(0),
+    [page, change] = useState(location.hash === "#pipeline" ? 6 : 0),
     [open, menu] = useState(false),
     [error, fail] = useState("");
   useEffect(() => {
+    const onHash = () => change(location.hash === "#pipeline" ? 6 : 0);
+    window.addEventListener("hashchange", onHash);
     api<Region[]>("regions")
       .then((r) => {
         if (!r.length)
@@ -729,10 +748,16 @@ function App() {
         );
       })
       .catch((e) => fail(e.message));
+    return () => window.removeEventListener("hashchange", onHash);
   }, []);
   const go = (i: number) => {
     menu(false);
     change(i);
+    history.replaceState(
+      null,
+      "",
+      location.pathname + location.search + (i === 6 ? "#pipeline" : ""),
+    );
     window.scrollTo(0, 0);
   };
   return (

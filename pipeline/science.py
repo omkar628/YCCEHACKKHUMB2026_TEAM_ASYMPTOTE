@@ -40,6 +40,8 @@ EVIDENCE = [
     "SWIR increase",
     "Reference gap",
 ]
+WEIGHTS = [25, 25, 20, 10, 10, 10]
+THRESHOLDS = [15, 35, 60]
 SCL = [
     "No data",
     "Saturated",
@@ -106,9 +108,9 @@ def compare(prev, cur, bp, bc, valid, reference):
     )
     terms = np.clip(terms, 0, 1)
     score = np.sum(
-        terms * np.array([25, 25, 20, 10, 10, 10], dtype="f4")[:, None, None], axis=0
+        terms * np.array(WEIGHTS, dtype="f4")[:, None, None], axis=0
     )
-    severity = np.digitize(score, [15, 35, 60]).astype("u1")
+    severity = np.digitize(score, THRESHOLDS).astype("u1")
     severity[~valid] = 4
     score[~valid] = np.nan
     terms[:, ~valid] = np.nan

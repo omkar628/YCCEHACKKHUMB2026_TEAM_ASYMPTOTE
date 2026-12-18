@@ -28,6 +28,8 @@ export type Meta = Region & {
   gap: number;
   reference: Coord | null;
   labels: string[];
+  weights: Record<string, number>;
+  thresholds: number[];
   colors: string[];
   definitions: Record<string, string[]>;
   ranges: Record<string, number[]>;

@@ -1,0 +1,216 @@
+.trace {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.trace .panel {
+  padding: 20px 24px;
+}
+.trace .eyebrow {
+  font-size: 10px;
+}
+.trace .flow {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 22px;
+  margin: 20px 0 0;
+}
+.trace li {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.trace li > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--mint);
+  margin-bottom: 5px;
+}
+.trace li svg:nth-child(2),
+.trace .liveFlow svg {
+  color: #7691a5;
+}
+.trace li strong {
+  font-size: 14px;
+}
+.trace li small,
+.trace li span {
+  line-height: 1.5;
+}
+.traceActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.traceActions button {
+  padding: 8px 13px;
+}
+.traceActions button[aria-pressed="true"] {
+  background: #103832;
+  border-color: #227c67;
+  color: var(--mint);
+}
+.trace .liveFlow {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.trace .liveFlow li > div {
+  font-size: 12px;
+  color: #88d6fa;
+  font-weight: 700;
+  margin-bottom: 0;
+}
+.trace .liveFlow span {
+  font-size: 13px;
+  color: #e1ecf5;
+}
+.trace .tracePath {
+  margin-top: 16px;
+  padding-top: 11px;
+  border-top: 1px solid var(--edge);
+}
+.trace .calcs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4%;
+  margin-top: 18px;
+  font-size: 13px;
+}
+.calcs > div {
+  min-width: 0;
+}
+.calcs > div + div {
+  border-left: 1px solid var(--edge);
+  padding-left: 7%;
+}
+.calcs .row {
+  min-height: 24px;
+}
+.calcs .row select {
+  padding: 5px 9px;
+}
+.trace code,
+.trace details p {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-size: 12px;
+  color: #bad5e7;
+}
+.trace .equation {
+  padding: 10px 14px;
+  background: #09141f;
+  border-radius: 5px;
+  display: grid;
+  gap: 5px;
+  margin: 10px 0;
+}
+.trace .equation code {
+  color: var(--mint);
+}
+.calcs p {
+  margin: 6px 0;
+}
+.calcs .measure {
+  padding: 5px 0;
+}
+.calcs .measure strong,
+.calcs .sum strong {
+  font-size: 16px;
+}
+.calcs .sum {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--edge);
+}
+.contribution {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  grid-template-columns: 106px 1fr 84px;
+  font-size: 12px;
+  margin: 12px 0;
+}
+.contribution b {
+  text-align: right;
+}
+.contribution > div {
+  background: #243746;
+  border-radius: 2px;
+  height: 6px;
+}
+.contribution > div > div {
+  height: 100%;
+  background: #52d8b1;
+  border-radius: 2px;
+}
+.calcs .warning {
+  margin-top: 16px;
+}
+.trace details {
+  margin-top: 12px;
+  font-size: 12px;
+}
+.trace summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+@media (max-width: 1100px) {
+  .trace .flow {
+    gap: 14px;
+  }
+  .trace li strong {
+    font-size: 13px;
+  }
+}
+@media (max-width: 800px) {
+  .trace .flow,
+  .trace .calcs {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .trace .panel {
+    padding: 16px;
+  }
+  .trace li {
+    gap: 2px;
+    border-left: 2px solid #294857;
+    padding-left: 12px;
+  }
+  .trace li svg:last-child:not(:first-child),
+  .trace .liveFlow li svg {
+    transform: rotate(90deg);
+  }
+  .trace .flow li > div {
+    margin-bottom: 0;
+  }
+  .calcs > div + div {
+    padding-left: 0;
+    border-left: 0;
+    border-top: 1px solid var(--edge);
+    padding-top: 14px;
+  }
+  .traceActions button {
+    flex: 1 0 125px;
+  }
+  .traceActions {
+    gap: 6px;
+  }
+  .trace .eyebrow {
+    order: -1;
+    width: 100%;
+  }
+  .trace .tracePath {
+    align-items: start;
+    flex-direction: column;
+  }
+  .traceActions button {
+    font-size: 12px;
+    padding: 8px;
+  }
+  .trace code {
+    font-size: 11px;
+  }
+}

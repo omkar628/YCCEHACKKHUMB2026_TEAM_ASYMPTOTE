@@ -43,6 +43,10 @@ Satellite files and reports are local and ignored by Git. For an empty clone, ei
 
 The last command discovers EMIT catalog entries. For protected NASA downloads configure a local Earthdata token or netrc as described in [Data pipeline](DATA_PIPELINE.md). Sentinel-2 works independently.
 
+## Follow a result from the map
+
+Open [Result Pipeline](http://localhost:3000/#pipeline) or click a map location and choose **How was this calculated?** in Pixel inspection. Choose any of the six indices to see the reflectance values, formula and change. The score breakdown stays fixed for that pixel. The four action buttons explain the requests behind map clicks, region selection, layer changes and PDF creation. [View a saved Nagpur example](assets/result-pipeline.png).
+
 ## Demonstration
 
 1. Open Mission Control. Compare the screened hectares with the much larger study window. Choose one of the ranked coordinates to see it on the map.
@@ -61,6 +65,7 @@ npm.cmd --prefix frontend run build
 .\.venv\Scripts\python.exe benchmark.py
 Push-Location frontend
 node verify.mjs
+node verify-pipeline.mjs
 Pop-Location
 ```
 
