@@ -2,12 +2,14 @@
 
 from typing import Literal
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pathlib import Path
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
+from anyio import CapacityLimiter, to_thread
+from .advisory import Language, advise
 from pipeline.science import DEFS, NAMES, COLORS, LABELS, EVIDENCE, WEIGHTS, THRESHOLDS
 from pipeline.prepare import CACHE
 from .store import catalog, emit, point, tile, RANGES, RAMP, DIFF
@@ -120,11 +122,34 @@ def pixel(
     lon: float = Query(ge=-180, le=180),
     region: str = DEFAULT_REGION,
 ):
-    m = get(region)
+    return JSONResponse(sample_pixel(get(region), lat, lon))
+
+
+def sample_pixel(meta, lat, lon):
     try:
-        return point(m, lat, lon)
+        return point(meta, lat, lon)
     except ValueError as e:
         raise HTTPException(422, str(e))
+
+
+class AdviceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    region: str = DEFAULT_REGION
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    language: Language = "en"
+
+
+advice_slots = CapacityLimiter(4)
+
+
+@app.post("/api/spectral/farmer-advice")
+async def farmer_advice(request: AdviceRequest):
+    meta = get(request.region)
+    sample = await to_thread.run_sync(sample_pixel, meta, request.lat, request.lon)
+    return await to_thread.run_sync(
+        advise, meta, sample, request.language, limiter=advice_slots
+    )
 
 
 @app.get("/api/spectral/reference")

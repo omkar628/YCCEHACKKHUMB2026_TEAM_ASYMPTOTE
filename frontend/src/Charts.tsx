@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import * as ec from "echarts/core";
 import { LineChart, BarChart } from "echarts/charts";
@@ -27,41 +27,57 @@ const axis = {
   splitLine: { lineStyle: { color: "#213341" } },
   nameTextStyle: { color: "#98afc3" },
 };
-function Graph({ options, id }: { options: ec.EChartsCoreOption; id: string }) {
+function Graph({
+  options,
+  id,
+  seriesKey,
+}: {
+  options: ec.EChartsCoreOption;
+  id: string;
+  seriesKey?: string;
+}) {
+  const previousSeries = useRef<string | undefined>(undefined);
   const div = useRef<HTMLDivElement>(null),
     chart = useRef<ec.ECharts | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = div.current!;
     const g = ec.init(el);
     chart.current = g;
     const obs = new ResizeObserver(() => g.resize());
     obs.observe(el);
     return () => {
+      previousSeries.current = undefined;
       obs.disconnect();
       g.dispose();
     };
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const start = performance.now();
-    chart.current?.setOption(
-      {
-        animation: false,
-        color: ["#43e0ae", "#64c6ff", "#e6ba67", "#cf98f5"],
-        textStyle: { fontFamily: "Manrope Variable, sans-serif" },
-        tooltip: {
-          trigger: "axis",
-          backgroundColor: "#081522",
-          textStyle: { color: "#e0eefa" },
-          borderColor: "#405563",
+    // Keep the axes and zoom while moving between pixels with the same curves.
+    if (seriesKey && previousSeries.current === seriesKey) {
+      chart.current?.setOption({ series: options.series });
+    } else {
+      previousSeries.current = seriesKey;
+      chart.current?.setOption(
+        {
+          animation: false,
+          color: ["#43e0ae", "#64c6ff", "#e6ba67", "#cf98f5"],
+          textStyle: { fontFamily: "Manrope Variable, sans-serif" },
+          tooltip: {
+            trigger: "axis",
+            backgroundColor: "#081522",
+            textStyle: { color: "#e0eefa" },
+            borderColor: "#405563",
+          },
+          legend: { top: 4, textStyle: { color: "#acc1cd" } },
+          ...options,
         },
-        legend: { top: 4, textStyle: { color: "#acc1cd" } },
-        ...options,
-      },
-      true,
-    );
+        true,
+      );
+    }
     if (div.current)
       div.current.dataset.draw = String(performance.now() - start);
-  }, [options]);
+  }, [options, seriesKey]);
   return <div className="graph" id={id} ref={div} />;
 }
 type Series = {
@@ -72,7 +88,7 @@ type Series = {
   location: string;
   id: string;
 };
-export function Spectrum({ ws }: { ws: Workspace }) {
+function SpectrumView({ ws }: { ws: Workspace }) {
   const { m, p, t, refPoint } = ws;
   const [showRef, toggle] = useState(true),
     [previous, compare] = useState(true),
@@ -211,6 +227,7 @@ export function Spectrum({ ws }: { ws: Workspace }) {
       </div>
       <Graph
         id="spectrum"
+        seriesKey={series.map((s) => s.name).join("|")}
         options={{
           grid: { left: 72, right: 28, top: 64, bottom: 86 },
           xAxis: {
@@ -296,6 +313,12 @@ export function Spectrum({ ws }: { ws: Workspace }) {
     </section>
   );
 }
+// Fetching a new point or updating the map layer doesn't change the current spectrum.
+export const Spectrum = memo(
+  SpectrumView,
+  ({ ws: a }, { ws: b }) =>
+    a.m === b.m && a.p === b.p && a.refPoint === b.refPoint && a.t === b.t,
+);
 export function TemporalGraph({ ws }: { ws: Workspace }) {
   const { m } = ws;
   return (

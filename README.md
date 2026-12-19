@@ -21,6 +21,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\stop.ps1
 
 The scripts check ports, track process IDs and creation times in `.run`, and preserve satellite data and generated reports. Logs are in `.run`. If unrelated services own the ports, use `.\start.ps1 -ApiPort 8001 -UiPort 3001` or release the desired ports. Shutdown never stops unrelated containers. There is no database or Docker dependency. A single local operator can use indexed files directly.
 
+## Farmer Agronomic Advisory
+
+In Map Explorer or Spectral Lab, click a point and scroll down the pixel inspector. Choose **English** or **मराठी**. For the automatically selected starting location, use **Get farmer advice**. The advisory compares both Sentinel-2 dates even when the map shows the earlier date or another layer. Check conditions in the field before acting.
+
+To enable AI text, set `GROQ_API_KEY` in the project root `.env` and restart the backend. Keep this file private. A deliberate map selection or ranked site selection automatically requests advice. For eligible samples, the server sends Groq the pixel center, region name, dates, quality flags, stress category and six index pairs with their changes. Requests use your Groq quota. Remove the key and restart for fully local operation. Excluded samples always get a local explanation. Missing credentials, provider failures and rate limits leave the readings available.
+
 ## First installation on another Windows machine
 
 Tested with Python 3.10.8 and Node 24.13.0. Install Python and Node first. Use a fresh virtual environment when reproducing.
@@ -66,6 +72,8 @@ npm.cmd --prefix frontend run build
 Push-Location frontend
 node verify.mjs
 node verify-pipeline.mjs
+# Optional live browser test using Groq quota for the indexed Nagpur farm
+node verify-advice.mjs
 Pop-Location
 ```
 

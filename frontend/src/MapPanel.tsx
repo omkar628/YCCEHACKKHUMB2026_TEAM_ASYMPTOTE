@@ -186,7 +186,10 @@ export function MapPanel({ ws }: { ws: Workspace }) {
   useEffect(() => {
     const g = map.current;
     if (!g || !p || !ready) return;
-    marker.current?.remove();
+    if (marker.current) {
+      marker.current.setLngLat([p.lon, p.lat]);
+      return;
+    }
     const el = document.createElement("div");
     el.className = "reticle";
     marker.current = new maplibregl.Marker({ element: el })

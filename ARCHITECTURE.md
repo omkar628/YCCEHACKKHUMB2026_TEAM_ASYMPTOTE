@@ -1,6 +1,8 @@
 # Local architecture
 
-One laptop runs Vite on loopback port 3000 and FastAPI on loopback port 8000. Vite proxies /api. Browser assets, maps, fonts and Swagger are served locally. There is no hosted basemap or telemetry. Only ingestion and installation need outbound access.
+One laptop runs Vite on loopback port 3000 and FastAPI on loopback port 8000. Vite proxies /api. Browser assets, maps, fonts and Swagger are served locally. There is no hosted basemap or telemetry. Outbound access is needed for ingestion, installation and optional Groq farmer advice.
+
+The pixel GET remains local. After a deliberate selection, the inspector waits 250 ms before a separate advisory POST, cancels stale browser requests and keeps completed responses in memory per sample and language. The server loads its key from the root `.env`, resamples the coordinate and checks both observations. Rejections stay local. At most four advisory workers can run at once. Eligible observations go to Groq via the Python SDK with [structured outputs](https://console.groq.com/docs/structured-outputs) using `openai/gpt-oss-120b`. Malformed or unusable output allows one attempt with `llama-3.3-70b-versatile`. The server validates both responses and never forwards raw provider errors. The browser renders plain text. AI text never feeds the science pipeline, scores or reports.
 
 The pipeline keeps the original xarray NetCDF layout and STAC window reads. A common geographic grid supports all dates for one region. The offline processor writes memory-mapped arrays, PNG previews, per-region JSON manifests and separate EMIT observations. FastAPI serves read-only region snapshots, XYZ tiles and point samples. Reports persist as PDFs with JSON metadata. No multi-user joins or database daemon are needed for a handful of local regions.
 

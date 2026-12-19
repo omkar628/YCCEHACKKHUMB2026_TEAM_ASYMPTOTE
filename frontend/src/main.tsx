@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/manrope";
 import "./styles.css";
+import { FarmerAdvice } from "./FarmerAdvice";
 import { Pipeline } from "./Pipeline";
 import {
   api,
@@ -343,6 +344,7 @@ function Inspector({ ws }: { ws: Workspace }) {
       <button className="wide" onClick={() => go(2)}>
         Inspect spectrum <ArrowRight size={15} />
       </button>
+      <FarmerAdvice ws={ws} />
     </section>
   );
 }
@@ -632,10 +634,12 @@ function WorkspaceView({
     [p, pixel] = useState<Sample | null>(null),
     [refPoint, reference] = useState<Sample | null>(null),
     [waiting, wait] = useState(false),
+    [explicitSelection, setExplicitSelection] = useState(false),
+    [adviceLanguage, setAdviceLanguage] = useState<"en" | "mr">("en"),
     [error, fail] = useState(""),
     [layer, setLayer] = useState("stress");
   const req = useRef(0);
-  async function pick(pt: Coord) {
+  async function pick(pt: Coord, explicit = true) {
     const n = ++req.current;
     wait(true);
     fail("");
@@ -643,7 +647,10 @@ function WorkspaceView({
       const data = await api<Sample>(
         "spectral/pixel?region=" + region + "&lat=" + pt.lat + "&lon=" + pt.lon,
       );
-      if (req.current === n) pixel(data);
+      if (req.current === n) {
+        pixel(data);
+        setExplicitSelection(explicit);
+      }
     } catch (e) {
       if (req.current === n) fail(String(e));
     } finally {
@@ -658,6 +665,7 @@ function WorkspaceView({
         pick(
           data.points[0] ??
             data.reference ?? { lon: (w + e) / 2, lat: (n + s) / 2 },
+          false,
         );
       })
       .catch((e) => fail(e.message));
@@ -673,6 +681,9 @@ function WorkspaceView({
     t,
     refPoint,
     waiting,
+    explicitSelection,
+    adviceLanguage,
+    setAdviceLanguage,
     pick,
     setT,
     layer,

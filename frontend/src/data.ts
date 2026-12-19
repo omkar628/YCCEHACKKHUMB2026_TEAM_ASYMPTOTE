@@ -93,20 +93,27 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return response.json();
 }
-export const num = (n: Value | undefined, d = 2) =>
-  n == null
-    ? "—"
-    : n.toLocaleString("en-US", {
-        maximumFractionDigits: d,
-        minimumFractionDigits: d,
-      });
-export const day = (s: string) =>
-  new Date(s).toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+// Reuse formatters across the inspector, band selector and both curves.
+const formats = new Map<number, Intl.NumberFormat>();
+export function num(n: Value | undefined, d = 2) {
+  if (n == null) return "—";
+  let fmt = formats.get(d);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat("en-US", {
+      maximumFractionDigits: d,
+      minimumFractionDigits: d,
+    });
+    formats.set(d, fmt);
+  }
+  return fmt.format(n);
+}
+const dateFormat = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+export const day = (s: string) => dateFormat.format(new Date(s));
 export const coord = (p: Coord) =>
   p.lat.toFixed(5) + "°, " + p.lon.toFixed(5) + "°";
 export const img = (m: Meta, t: number) =>
@@ -122,4 +129,7 @@ export type Workspace = {
   setLayer: (s: string) => void;
   go: (s: number) => void;
   waiting: boolean;
+  explicitSelection: boolean;
+  adviceLanguage: "en" | "mr";
+  setAdviceLanguage: (language: "en" | "mr") => void;
 };

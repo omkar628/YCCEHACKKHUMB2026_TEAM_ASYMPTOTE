@@ -626,6 +626,89 @@ input[type="range"] {
 .inspector p {
   margin: 9px 0;
 }
+@media (min-width: 781px) and (min-height: 760px) {
+  .explore .mapPanel {
+    position: sticky;
+    top: 88px;
+  }
+}
+.advice {
+  border-top: 1px solid var(--edge);
+  margin-top: 18px;
+  padding-top: 18px;
+  overflow-wrap: anywhere;
+}
+.advice h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  color: var(--mint);
+}
+.advice-lang {
+  display: flex;
+  gap: 4px;
+  background: #08121f;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  padding: 3px;
+  margin: 14px 0 10px;
+}
+.advice-lang button {
+  flex: 1;
+  padding: 6px;
+  border-color: transparent;
+  background: transparent;
+}
+.advice-lang button[aria-pressed="true"] {
+  background: #143835;
+  color: var(--mint);
+  border-color: #285951;
+}
+.advice small {
+  display: block;
+  line-height: 1.6;
+}
+.advice-part {
+  margin-top: 16px;
+}
+.advice-part h4 {
+  font-size: 13px;
+  font-weight: 700;
+}
+.advice-part p {
+  font-size: 13px;
+  color: #c2d2df;
+  margin: 5px 0 0;
+  line-height: 1.65;
+}
+.advice:lang(mr) :is(h4, p, button) {
+  font-size: 15px;
+}
+.advice-part:last-child {
+  border-left: 2px solid var(--mint);
+  padding-left: 12px;
+}
+.advice-loading {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+.advice-loading i {
+  height: 10px;
+  border-radius: 4px;
+  background: linear-gradient(100deg, #1b2e3e 20%, #304659 50%, #1b2e3e 80%);
+  background-size: 200% 100%;
+  animation: advice-pulse 1.5s linear infinite;
+}
+.advice-loading i:last-child {
+  width: 65%;
+}
+@keyframes advice-pulse {
+  to {
+    background-position: -200% 0;
+  }
+}
 .score {
   display: grid;
   grid-template-columns: 1fr auto;
